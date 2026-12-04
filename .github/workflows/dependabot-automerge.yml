@@ -12,7 +12,15 @@ jobs:
         uses: dependabot/fetch-metadata@v2
         with:
           github-token: "${{ secrets.GITHUB_TOKEN }}"
-      - if: steps.meta.outputs.update-type == 'version-update:semver-patch' || steps.meta.outputs.update-type == 'version-update:semver-minor'
+      - name: Require status checks before auto-merge
+        id: guard
+        run: |
+          n=$(gh api "repos/${{ github.repository }}/rules/branches/${{ github.event.pull_request.base.ref }}" --jq '[.[]|select(.type=="required_status_checks")]|length')
+          p=$(gh api "repos/${{ github.repository }}/branches/${{ github.event.pull_request.base.ref }}/protection/required_status_checks" --jq '.contexts|length' 2>/dev/null || echo 0)
+          if [ "$n" -gt 0 ] || [ "$p" -gt 0 ]; then echo ok=true >> "$GITHUB_OUTPUT"; else echo "No required checks: refusing auto-merge"; echo ok=false >> "$GITHUB_OUTPUT"; fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - if: steps.guard.outputs.ok == 'true' && (steps.meta.outputs.update-type == 'version-update:semver-patch' || steps.meta.outputs.update-type == 'version-update:semver-minor')
         run: gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
